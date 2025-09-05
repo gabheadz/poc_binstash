@@ -1,0 +1,172 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cache-poc
+  labels:
+    istio-injection: enabled
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ms-processor
+  namespace: cache-poc
+  labels:
+    project: ms-processor
+spec:
+  selector:
+    app: ms-processor
+    pod: ms-processor-pod
+  ports:
+    - targetPort: 8080
+      port: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ms-processor-deployment
+  namespace: cache-poc
+  labels:
+    app: ms-processor
+    pod: ms-processor-pod
+spec:
+  replicas: 1
+#  strategy:
+#    type: RollingUpdate
+  selector:
+    matchLabels:
+      pod: ms-processor-pod
+  template:
+    metadata:
+      labels:
+        app: ms-processor
+        pod: ms-processor-pod
+        project: ms-processor
+    spec:
+      #serviceAccountName: ms-processor-iam-sa
+      #automountServiceAccountToken: false
+      containers:
+        - name: ms-processor-container
+          image: ms_processor_service:0.0.8
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "500m"
+            limits:
+              memory: "700Mi"
+              cpu: "1000m"
+#          startupProbe:
+#            tcpSocket:
+#              port: 8080
+#            periodSeconds: 10
+#            timeoutSeconds: 3
+#            successThreshold: 1
+#            failureThreshold: 6
+#            initialDelaySeconds: 45
+#          livenessProbe:
+#            tcpSocket:
+#              port: 8082
+#            initialDelaySeconds: 0
+#            periodSeconds: 10
+#            timeoutSeconds: 3
+#            successThreshold: 1
+#            failureThreshold: 3
+#          readinessProbe:
+#            tcpSocket:
+#              port: 8082
+#            initialDelaySeconds: 0
+#            periodSeconds: 10
+#            timeoutSeconds: 3
+#            successThreshold: 1
+#            failureThreshold: 3
+#          volumeMounts:
+#            - name: config-volume
+#              mountPath: /app/config/env.sh
+#              subPath: env.sh
+#            - name: config-volume
+#              mountPath: /app/config/config.yaml
+#              subPath: config.yaml
+#          securityContext:
+#            runAsNonRoot: true
+#            allowPrivilegeEscalation: false
+#            readOnlyRootFilesystem: true
+#            capabilities:
+#              drop:
+#                - all
+#                - NET_RAW
+#      securityContext:
+#        fsGroup: 65534
+#        runAsNonRoot: true
+#        runAsUser: 10101
+#        runAsGroup: 10101
+#      topologySpreadConstraints:
+#        - maxSkew: 1
+#          topologyKey: kubernetes.io/hostname
+#          whenUnsatisfiable: ScheduleAnyway
+#          labelSelector:
+#            matchLabels:
+#              pod: ms-processor-pod
+#      volumes:
+#        - name: config-volume
+#          configMap:
+#            name: ms-processor-configmap
+#---
+# apiVersion: autoscaling/v1
+# kind: HorizontalPodAutoscaler
+# metadata:
+#   name: ms-processor-hpa
+#   namespace: cache-poc
+#   labels:
+#     project: ms-processor
+# spec:
+#   scaleTargetRef:
+#     apiVersion: apps/v1
+#     kind: Deployment
+#     name: ms-processor-deployment
+#   minReplicas: 2 
+#   maxReplicas: 6
+#   targetCPUUtilizationPercentage: 80
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  labels:
+    project: ms-processor
+  name: ms-processor-vs
+  namespace: cache-poc
+spec:
+  gateways:
+  - ms-processor-gateway
+  hosts:
+  - <ALB>.us-east-1.elb.amazonaws.com
+  http:
+  - match:
+    - uri:
+        prefix: /api/v1/ms-processor
+    rewrite:
+      uri: /
+    route:
+    - destination:
+        host: ms-processor
+        port:
+          number: 8080
+---
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  labels:
+    app.bancolombia.com.co/project: ms-processor
+  name: ms-processor-gateway
+  namespace: cache-poc
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+  - hosts:
+    - <ALB>.us-east-1.elb.amazonaws.com
+    port:
+      name: container-port
+      number: 80
+      protocol: HTTP
